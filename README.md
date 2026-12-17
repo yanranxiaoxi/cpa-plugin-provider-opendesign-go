@@ -1,93 +1,41 @@
-# cpa-plugin-provider-opendesign
+# OpenDesign · CPA 原生提供商
 
+在 CPAMC 的 **OAuth 登录 → OpenDesign** 发起浏览器设备授权。插件不读取本机客户端登录态，不要求手动粘贴 Cookie 或 API Key，不额外启动管理服务。适配 CLIProxyAPI v8 SDK `v8.0.58`，需要启用原生插件的 CPA 和支持插件授权、额度的 CPAMC。此项目不是 OpenDesign 官方客户端。
 
+## 接入
 
-## Getting started
+1. 在插件商店安装并启用 `opendesign`，或将发行包中的动态库放入 CPA 插件目录对应的 `linux/amd64/` 子目录。避免同时启用其他注册了 `opendesign` 的插件。
+2. 手动安装时，在现有 CPA 配置中合并下列片段并重新加载：
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+   ```yaml
+   plugins:
+     enabled: true
+     configs:
+       opendesign:
+         enabled: true
+   ```
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+3. 打开 **OAuth 登录 → OpenDesign**，只在 OpenDesign 官方域名确认刚刚由本人发起的设备授权；若还未完成，请保持管理页打开。拒绝、授权过期或插件重启后需重新发起。
+4. **认证文件** 中应出现独立的账号记录，可查看模型、设置模型别名和排除规则。插件从 `/v1/models` 读取原始可用目录，不硬编码套餐模型，CPA 负责规则和路由。凭据刷新只重新验证模型目录；凭据被撤销后请重新登录。
+5. 在凭据详情或 **额度管理** 刷新，按控制面当前活跃工作区查询 `billing/funding-check`，展示返回的套餐、余额、各窗口剩余比例和上游提供的重置时间。没有返回的窗口和重置时间不会被推算，多个账号可能共用同一工作区余额。
 
-## Add your files
+**安全和计费**：认证文件含此次授权产生的推理和控制凭据，应限制文件及管理端访问，勿提交、分享或写入日志。删除本地记录不等于撤销上游授权。插件只读查询额度，不执行充值或重置。推理可能在订阅额度不足时继续扣除钱包余额，请核对[平台计费规则](https://open-design.ai/help/billing/)。
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## 能力与限制
 
+- 仅向 CPA 注册 Chat Completions 作为执行格式，支持 JSON 和 SSE，保留工具调用等请求字段。其他入口依赖宿主协议转换。不提供独立的词元计数接口。
+- 网络请求通过 CPA 的 HTTP 回调发出。需可达 `amr-api.open-design.ai`（授权及账单）和 `amr-link.open-design.ai`（模型及推理）。如果出现 401/403，检查授权和套餐权限；429 请等待平台窗口恢复。
+- 设备授权和计费接口参考社区实现，可能随平台更新变化。离线测试使用模拟回调，不替代真实工作区的授权、流式对话和控制台额度对账。
+
+## 本地构建
+
+需要 Go 1.26.12、CGO 和兼容的 C 编译器。Linux 示例：
+
+```sh
+go test -mod=readonly ./...
+mkdir -p dist
+CGO_ENABLED=1 go build -mod=readonly -trimpath -buildmode=c-shared \
+  -ldflags '-s -w -X main.version=0.1.0' -o dist/opendesign.so .
 ```
-cd existing_repo
-git remote add origin https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign.git
-git branch -M main
-git push -uf origin main
-```
 
-## Integrate with your tools
-
-* [Set up project integrations](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign/-/settings/integrations)
-
-## Collaborate with your team
-
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+主分支推送构建 Nightly；标签构建正式包并创建 GitLab Release。二进制再分发请保留 `NOTICE` 中的许可。C ABI 桥接改编自 [berry-shake/cpa-opendesign-plugin](https://github.com/berry-shake/cpa-opendesign-plugin)，设备授权及工作区协议另参考 [yumusb/dsh-opendesign-plus](https://github.com/yumusb/dsh-opendesign-plus)。

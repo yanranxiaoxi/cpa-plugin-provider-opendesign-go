@@ -1,0 +1,186 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	abi "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
+	api "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
+)
+
+const fixture = `{"type":"opendesign","uid":"u1","control_key":"control-fixture","runtime_key":"runtime-fixture","model_aliases":[{"name":"m","alias":"alias"}],"excluded_models":["n"]}`
+
+func reply(v any) ([]byte, error) { return json.Marshal(object{"ok": true, "result": v}) }
+func rpc[T any](t *testing.T, s *service, method string, input any) T {
+	t.Helper()
+	b, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env abi.Envelope
+	var out T
+	if err = json.Unmarshal(s.Call(method, b), &env); err != nil || !env.OK {
+		t.Fatalf("%s: %v %v", method, err, env.Error)
+	}
+	if err = json.Unmarshal(env.Result, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+func mock(t *testing.T, fn func(api.HTTPRequest) string) *service {
+	return newService(func(method string, b []byte) ([]byte, error) {
+		var req api.HTTPRequest
+		if method != abi.MethodHostHTTPDo || json.Unmarshal(b, &req) != nil {
+			t.Fatal(method)
+		}
+		return reply(api.HTTPResponse{StatusCode: 200, Body: []byte(fn(req))})
+	})
+}
+
+func TestDeviceLogin(t *testing.T) {
+	approved := false
+	s := mock(t, func(r api.HTTPRequest) string {
+		if r.Method != "POST" || r.Headers.Get("Authorization") != "" {
+			t.Fatal("bad device request")
+		}
+		switch r.URL {
+		case devices:
+			return `{"deviceId":"test","deviceSecret":"temporary","activationUrl":"https://open-design.ai/cli/activate?deviceId=test","expiresAt":"2099-03-01T00:00:00Z"}`
+		case devices + "/test/token":
+			if !approved {
+				return `{"status":"pending"}`
+			}
+			return `{"status":"approved","user":{"id":"u1","email":"trial@example.org"},"controlKey":"a","runtimeKey":"b"}`
+		default:
+			t.Fatal(r.URL)
+			return ""
+		}
+	})
+	start := rpc[api.AuthLoginStartResponse](t, s, abi.MethodAuthLoginStart, object{})
+	if b, _ := json.Marshal(start); bytes.Contains(b, []byte("temporary")) || start.State == "" {
+		t.Fatal("device secret leaked or state missing")
+	}
+	poll := func() api.AuthLoginPollResponse {
+		return rpc[api.AuthLoginPollResponse](t, s, abi.MethodAuthLoginPoll, object{"State": start.State})
+	}
+	if poll().Status != api.AuthLoginStatusPending {
+		t.Fatal("expected pending")
+	}
+	approved = true
+	s.pending[start.State].next = time.Time{}
+	got := poll()
+	if got.Status != api.AuthLoginStatusSuccess || got.Auth.Label != "trial@example.org" || poll().Status != api.AuthLoginStatusError {
+		t.Fatal("approval or replay prevention failed")
+	}
+	parsed := rpc[api.AuthParseResponse](t, newService(nil), abi.MethodAuthParse, api.AuthParseRequest{RawJSON: got.Auth.StorageJSON})
+	if !parsed.Handled || parsed.Auth.ID != got.Auth.ID {
+		t.Fatal("restart lost auth")
+	}
+}
+
+func TestRejectedAndExpired(t *testing.T) {
+	s := mock(t, func(r api.HTTPRequest) string { return `{"status":"denied"}` })
+	for _, d := range []time.Duration{-time.Minute, time.Minute} {
+		s.pending["state"] = &device{ExpiresAt: time.Now().Add(d)}
+		if got, _ := s.poll(client{host: s.host}, "state"); got.Status != api.AuthLoginStatusError || len(s.pending) != 0 || got.Auth.StorageJSON != nil {
+			t.Fatal("invalid authorization accepted")
+		}
+	}
+}
+
+func TestModelCatalogAndRefresh(t *testing.T) {
+	s := mock(t, func(r api.HTTPRequest) string {
+		if r.URL != gateway+"/models" || r.Headers.Get("Authorization") != "Bearer runtime-fixture" {
+			t.Fatal("bad catalog request")
+		}
+		return `{"data":[{"id":"m","metadata":{"context_limit":10000}},{"id":"m"},{"id":"n"},{"id":"disabled","enabled":false}]}`
+	})
+	a := rpc[api.AuthRefreshResponse](t, s, abi.MethodAuthRefresh, api.AuthRefreshRequest{StorageJSON: []byte(fixture)})
+	if string(a.Auth.StorageJSON) != fixture {
+		t.Fatal("refresh discarded model settings")
+	}
+	catalog := rpc[api.ModelResponse](t, s, abi.MethodModelForAuth, api.AuthModelRequest{StorageJSON: a.Auth.StorageJSON})
+	if len(catalog.Models) != 2 || catalog.Models[0].ContextLength != 10000 || catalog.Models[1].ID != "n" {
+		t.Fatal("expected complete original catalog")
+	}
+}
+
+func TestWorkspaceQuota(t *testing.T) {
+	s := mock(t, func(r api.HTTPRequest) string {
+		if r.Headers.Get("Authorization") != "Bearer control-fixture" {
+			t.Fatal("wrong billing key")
+		}
+		if r.URL == control+"/workspaces/current" {
+			return `{"activeWorkspaceId":"chosen","workspaceId":"other"}`
+		}
+		if r.URL != control+"/workspaces/chosen/billing/funding-check" || r.Headers.Get("X-Vela-Workspace-Id") != "chosen" {
+			t.Fatal("wrong workspace")
+		}
+		return `{"balanceUsd":"0.00","codingPlan":{"tier":"go","windows":[{"durationSeconds":18000,"limitCredits":"40","remainingCredits":"10","resetsAt":"2026-12-18T08:00:00+08:00"},{"durationSeconds":604800,"limitCredits":100,"usedCredits":100},{"durationSeconds":300,"limitCredits":0}]}}`
+	})
+	q := rpc[api.QuotaFetchResponse](t, s, abi.MethodQuotaFetch, api.QuotaFetchRequest{StorageJSON: []byte(fixture)})
+	if len(q.Summary) != 1 || q.Summary[0].Value != 0 || q.Subscription.TierID != "go" || len(q.Groups) != 1 {
+		t.Fatal(q)
+	}
+	b := q.Groups[0].Buckets
+	if len(b) != 2 || b[0].Window != "5h" || b[0].RemainingFraction != .25 || b[0].ResetTime != "2026-12-18T00:00:00Z" || b[1].Window != "7d" || b[1].RemainingFraction != 0 || b[1].ResetTime != "" {
+		t.Fatal(b)
+	}
+}
+
+func TestChatAndRateLimit(t *testing.T) {
+	s := mock(t, func(r api.HTTPRequest) string {
+		if r.URL != gateway+"/chat/completions" || !bytes.Contains(r.Body, []byte(`"model":"m"`)) || !bytes.Contains(r.Body, []byte(`"tools"`)) || r.Headers.Get("Authorization") != "Bearer runtime-fixture" {
+			t.Fatal("wrong model, credentials or tools")
+		}
+		return `{"choices":[]}`
+	})
+	req := api.ExecutorRequest{StorageJSON: []byte(fixture), Model: "m", Payload: []byte(`{"model":"alias","tools":[]}`)}
+	rpc[api.ExecutorResponse](t, s, abi.MethodExecutorExecute, req)
+	s.host = func(string, []byte) ([]byte, error) {
+		return reply(api.HTTPResponse{StatusCode: 429, Headers: http.Header{"Retry-After": {"30"}}, Body: []byte("sensitive")})
+	}
+	b, _ := json.Marshal(req)
+	res := s.Call(abi.MethodExecutorExecute, b)
+	var env abi.Envelope
+	if json.Unmarshal(res, &env) != nil || env.Error == nil || env.Error.HTTPStatus != 429 || env.Error.RetryAfterSeconds != 30 || bytes.Contains(res, []byte("sensitive")) {
+		t.Fatal("bad error mapping")
+	}
+}
+
+func TestStreamBoundaries(t *testing.T) {
+	var out strings.Builder
+	chunks := []string{"da", "ta: {\"ok\":true}\r\n\r\ndata: [DO", "NE]\n\n"}
+	closed := false
+	c := client{host: func(method string, raw []byte) ([]byte, error) {
+		var r struct {
+			Payload []byte
+			Error   string
+		}
+		if err := json.Unmarshal(raw, &r); err != nil {
+			t.Fatal(err)
+		}
+		switch method {
+		case abi.MethodHostHTTPStreamRead:
+			part := chunks[0]
+			chunks = chunks[1:]
+			return reply(object{"payload": []byte(part)})
+		case abi.MethodHostStreamEmit:
+			out.Write(r.Payload)
+		case abi.MethodHostStreamClose:
+			closed = r.Error == ""
+		case abi.MethodHostHTTPStreamClose:
+		default:
+			t.Fatal(method)
+		}
+		return reply(object{})
+	}}
+	c.pipe("in", "out")
+	if !closed || out.String() != "data: {\"ok\":true}\n\ndata: [DONE]\n\n" {
+		t.Fatal(out.String())
+	}
+}

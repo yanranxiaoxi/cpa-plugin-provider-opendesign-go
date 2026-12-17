@@ -1,0 +1,121 @@
+package main
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+	"strings"
+	"time"
+
+	api "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
+)
+
+func (c client) models(k credential) (api.ModelResponse, error) {
+	var catalog struct {
+		Data []struct {
+			ID           string
+			Created      int64
+			Enabled      *bool
+			OwnedBy      string `json:"owned_by"`
+			Architecture struct {
+				Input  []string `json:"input_modalities"`
+				Output []string `json:"output_modalities"`
+			}
+			Metadata struct {
+				Context int64 `json:"context_limit"`
+				Output  int64 `json:"output_budget"`
+			}
+		}
+	}
+	out := api.ModelResponse{Provider: provider, Models: []api.ModelInfo{}}
+	if err := c.query(gateway+"/models", k.Runtime, "", nil, &catalog); err != nil {
+		return out, err
+	}
+	if catalog.Data == nil {
+		return out, errors.New("OpenDesign 未返回模型目录")
+	}
+	// CPA applies aliases and exclusions after catalog discovery.
+	seen := map[string]bool{}
+	for _, m := range catalog.Data {
+		id := strings.TrimSpace(m.ID)
+		if id == "" || seen[id] || m.Enabled != nil && !*m.Enabled {
+			continue
+		}
+		seen[id] = true
+		out.Models = append(out.Models, api.ModelInfo{ID: id, DisplayName: id, Object: "model", Created: m.Created, OwnedBy: cmp.Or(m.OwnedBy, provider), Type: provider, ContextLength: m.Metadata.Context, InputTokenLimit: m.Metadata.Context, MaxCompletionTokens: m.Metadata.Output, OutputTokenLimit: m.Metadata.Output, SupportedInputModalities: m.Architecture.Input, SupportedOutputModalities: m.Architecture.Output})
+	}
+	return out, nil
+}
+
+type funding struct {
+	WorkspaceID string
+	BalanceUSD  json.Number
+	CodingPlan  struct {
+		Tier    string
+		Windows []struct {
+			DurationSeconds                             int64
+			RemainingCredits, LimitCredits, UsedCredits json.Number
+			ResetsAt                                    string
+		}
+	}
+}
+
+func (c client) quota(k credential) (api.QuotaFetchResponse, error) {
+	var workspace struct{ ActiveWorkspaceID, WorkspaceID string }
+	var out api.QuotaFetchResponse
+	if err := c.query(control+"/workspaces/current", k.Control, "", nil, &workspace); err != nil {
+		return out, err
+	}
+	id := cmp.Or(workspace.ActiveWorkspaceID, workspace.WorkspaceID)
+	if id == "" {
+		return out, errors.New("OpenDesign 未返回当前工作区")
+	}
+	var data funding
+	if err := c.query(control+"/workspaces/"+url.PathEscape(id)+"/billing/funding-check", k.Control, id, nil, &data); err != nil {
+		return out, err
+	}
+	if data.WorkspaceID != "" && id != data.WorkspaceID {
+		return out, errors.New("OpenDesign 工作区不匹配")
+	}
+	if tier := data.CodingPlan.Tier; tier != "" {
+		out.Subscription = &api.QuotaSubscription{Plan: tier, TierID: tier, TierName: tier}
+	}
+	if balance, err := data.BalanceUSD.Float64(); err == nil {
+		out.Summary = []api.QuotaMetric{{Key: "balance", Label: "工作区余额", Value: balance, Format: "currency", Currency: "USD"}}
+	}
+	group := api.QuotaGroup{DisplayName: "Coding Plan"}
+	for _, w := range data.CodingPlan.Windows {
+		limit, err := w.LimitCredits.Float64()
+		if err != nil || limit <= 0 || w.DurationSeconds <= 0 {
+			continue
+		}
+		remaining, err := w.RemainingCredits.Float64()
+		if err != nil {
+			used, e := w.UsedCredits.Float64()
+			if e != nil {
+				continue
+			}
+			remaining = limit - used
+		}
+		duration := fmt.Sprintf("%ds", w.DurationSeconds)
+		if w.DurationSeconds%86400 == 0 {
+			duration = fmt.Sprintf("%dd", w.DurationSeconds/86400)
+		} else if w.DurationSeconds%3600 == 0 {
+			duration = fmt.Sprintf("%dh", w.DurationSeconds/3600)
+		}
+		b := api.QuotaBucket{Window: duration, RemainingFraction: math.Max(0, math.Min(1, remaining/limit)), Description: fmt.Sprintf("%g / %g credits", remaining, limit)}
+		if reset, e := time.Parse(time.RFC3339, w.ResetsAt); e == nil {
+			b.ResetTime = reset.UTC().Format(time.RFC3339)
+		}
+		group.Buckets = append(group.Buckets, b)
+	}
+	if len(group.Buckets) > 0 {
+		out.Groups = []api.QuotaGroup{group}
+	} else if len(out.Summary) == 0 {
+		return out, errors.New("OpenDesign 未返回可用的额度数据")
+	}
+	return out, nil
+}
