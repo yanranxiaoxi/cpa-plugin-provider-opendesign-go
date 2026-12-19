@@ -1,4 +1,4 @@
-module gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign
+module gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign-go
 
 go 1.26.12
 
