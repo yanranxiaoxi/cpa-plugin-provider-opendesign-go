@@ -134,14 +134,14 @@ func TestWorkspaceQuota(t *testing.T) {
 		if r.URL != control+"/workspaces/chosen/billing/funding-check" || r.Headers.Get("X-Vela-Workspace-Id") != "chosen" {
 			t.Fatal("wrong workspace")
 		}
-		return `{"balanceUsd":"0.00","codingPlan":{"tier":"go","windows":[{"durationSeconds":18000,"limitCredits":"40","remainingCredits":"10","resetsAt":"2026-12-18T08:00:00+08:00"},{"durationSeconds":604800,"limitCredits":100,"usedCredits":100},{"durationSeconds":300,"limitCredits":0}]}}`
+		return `{"balanceUsd":"0.00","codingPlan":{"tier":"go","windows":[{"durationSeconds":18000,"limitCredits":"40","remainingCredits":"10","resetsAt":"2026-12-18T08:00:00+08:00"},{"durationSeconds":604800,"limitCredits":100,"usedCredits":100,"resetsAt":"2026-12-25T08:00:00+08:00"},{"durationSeconds":300,"limitCredits":0}]}}`
 	})
 	q := rpc[api.QuotaFetchResponse](t, s, abi.MethodQuotaFetch, api.QuotaFetchRequest{StorageJSON: []byte(fixture)})
 	if len(q.Summary) != 1 || q.Summary[0].Value != 0 || q.Subscription.TierID != "go" || len(q.Groups) != 1 {
 		t.Fatal(q)
 	}
 	b := q.Groups[0].Buckets
-	if len(b) != 2 || b[0].Window != "5h" || b[0].RemainingFraction != .25 || b[0].ResetTime != "2026-12-18T00:00:00Z" || b[1].Window != "7d" || b[1].RemainingFraction != 0 || b[1].ResetTime != "" {
+	if len(b) != 2 || b[0].Window != "5h" || b[0].RemainingFraction != .25 || b[0].ResetTime != "2026-12-18T00:00:00Z" || b[1].Window != "weekly" || b[1].RemainingFraction != 0 || b[1].ResetTime != "2026-12-25T00:00:00Z" {
 		t.Fatal(b)
 	}
 }

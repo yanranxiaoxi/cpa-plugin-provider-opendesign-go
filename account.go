@@ -101,12 +101,15 @@ func (c client) quota(k credential) (api.QuotaFetchResponse, error) {
 			remaining = limit - used
 		}
 		duration := fmt.Sprintf("%ds", w.DurationSeconds)
-		if w.DurationSeconds%86400 == 0 {
+		// CPAMC recognizes weekly or week, not 7d, on the quota timeline.
+		if w.DurationSeconds == 7*86400 {
+			duration = "weekly"
+		} else if w.DurationSeconds%86400 == 0 {
 			duration = fmt.Sprintf("%dd", w.DurationSeconds/86400)
 		} else if w.DurationSeconds%3600 == 0 {
 			duration = fmt.Sprintf("%dh", w.DurationSeconds/3600)
 		}
-		b := api.QuotaBucket{Window: duration, RemainingFraction: math.Max(0, math.Min(1, remaining/limit)), Description: fmt.Sprintf("%g / %g credits", remaining, limit)}
+		b := api.QuotaBucket{Window: duration, RemainingFraction: math.Max(0, math.Min(1, remaining/limit)), Description: fmt.Sprintf("%s · %g / %g credits", duration, remaining, limit)}
 		if reset, e := time.Parse(time.RFC3339, w.ResetsAt); e == nil {
 			b.ResetTime = reset.UTC().Format(time.RFC3339)
 		}
