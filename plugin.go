@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	provider = "opendesign"
+	provider = "opendesign-go"
 	control  = "https://amr-api.open-design.ai/api/v1"
 	gateway  = "https://amr-link.open-design.ai/v1"
 )
@@ -60,7 +60,7 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 	switch method {
 	case abi.MethodPluginRegister, abi.MethodPluginReconfigure:
 		formats := []string{"chat-completions"}
-		return object{"schema_version": abi.SchemaVersion, "metadata": api.Metadata{Name: "OpenDesign", Version: version, Author: "XiaoXi", GitHubRepository: "https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign-go"}, "capabilities": object{
+		return object{"schema_version": abi.SchemaVersion, "metadata": api.Metadata{Name: "OpenDesign Go", Version: version, Author: "XiaoXi", GitHubRepository: "https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign-go"}, "capabilities": object{
 			"auth_provider": true, "model_provider": true, "quota_provider": true, "executor": true, "executor_model_scope": api.ExecutorModelScopeOAuth, "executor_input_formats": formats, "executor_output_formats": formats,
 		}}, nil
 	case abi.MethodPluginQuiesce:
@@ -69,7 +69,7 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 		s.Close()
 		return object{"shutdown": true}, nil
 	case abi.MethodAuthIdentifier, abi.MethodExecutorIdentifier, abi.MethodQuotaIdentifier:
-		return object{"identifier": provider, "identifiers": []string{provider}, "credential_providers": []string{provider}, "entries": []api.AuthProviderEntry{{Identifier: provider, Name: "OpenDesign"}}}, nil
+		return object{"identifier": provider, "identifiers": []string{provider}, "credential_providers": []string{provider}, "entries": []api.AuthProviderEntry{{Identifier: provider, Name: "OpenDesign Go"}}}, nil
 	case abi.MethodAuthLoginStart:
 		return s.start(c)
 	case abi.MethodAuthLoginPoll:
@@ -121,7 +121,7 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 		}
 		return c.models(k)
 	case abi.MethodQuotaDescribe:
-		return api.QuotaDescribeResponse{DisplayName: "OpenDesign", SupportedProviders: []string{provider}}, nil
+		return api.QuotaDescribeResponse{DisplayName: "OpenDesign Go", SupportedProviders: []string{provider}}, nil
 	case abi.MethodQuotaFetch:
 		var r api.QuotaFetchRequest
 		if err := json.Unmarshal(raw, &r); err != nil {
@@ -165,7 +165,7 @@ func (c client) call(method string, in object, out any) error {
 }
 
 func (c client) request(target, key, workspace string, body []byte) object {
-	hdr := http.Header{"Accept": {"application/json"}, "User-Agent": {"cpa-opendesign/" + version}}
+	hdr := http.Header{"Accept": {"application/json"}, "User-Agent": {"cpa-opendesign-go/" + version}}
 	if key != "" {
 		hdr.Set("Authorization", "Bearer "+key)
 	}

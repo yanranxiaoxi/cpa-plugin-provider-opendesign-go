@@ -27,7 +27,7 @@ type device struct {
 
 func (s *service) start(c client) (any, error) {
 	var d device
-	if err := c.query(devices, "", "", object{"cliVersion": version, "host": "CPA OpenDesign", "profile": "prod"}, &d); err != nil {
+	if err := c.query(devices, "", "", object{"cliVersion": version, "host": "CPA OpenDesign Go", "profile": "prod"}, &d); err != nil {
 		return nil, err
 	}
 	u, err := url.Parse(d.ActivationURL)
@@ -122,7 +122,7 @@ func parse(raw []byte) (credential, error) {
 
 func (k credential) auth(raw []byte, name string) api.AuthData {
 	hash := sha256.Sum256([]byte(k.UID))
-	id := fmt.Sprintf("opendesign-%x", hash[:10])
+	id := fmt.Sprintf("%s-%x", provider, hash[:10])
 	if name == "" {
 		name = id + ".json"
 	}

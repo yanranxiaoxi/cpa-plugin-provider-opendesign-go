@@ -12,7 +12,7 @@ import (
 	api "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
-const fixture = `{"type":"opendesign","uid":"u1","control_key":"control-fixture","runtime_key":"runtime-fixture","model_aliases":[{"name":"m","alias":"alias"}],"excluded_models":["n"]}`
+const fixture = `{"type":"opendesign-go","uid":"u1","control_key":"control-fixture","runtime_key":"runtime-fixture","model_aliases":[{"name":"m","alias":"alias"}],"excluded_models":["n"]}`
 
 func reply(v any) ([]byte, error) { return json.Marshal(object{"ok": true, "result": v}) }
 func rpc[T any](t *testing.T, s *service, method string, input any) T {
@@ -39,6 +39,20 @@ func mock(t *testing.T, fn func(api.HTTPRequest) string) *service {
 		}
 		return reply(api.HTTPResponse{StatusCode: 200, Body: []byte(fn(req))})
 	})
+}
+
+func TestProviderIdentity(t *testing.T) {
+	s := newService(nil)
+	for _, method := range []string{abi.MethodAuthIdentifier, abi.MethodExecutorIdentifier, abi.MethodQuotaIdentifier} {
+		got := rpc[struct{ Identifier string }](t, s, method, object{})
+		if got.Identifier != "opendesign-go" {
+			t.Fatalf("%s: %q", method, got.Identifier)
+		}
+	}
+	k, err := parse([]byte(fixture))
+	if err != nil || !strings.HasPrefix(k.auth([]byte(fixture), "").FileName, "opendesign-go-") {
+		t.Fatal("invalid OpenDesign Go credential identity")
+	}
 }
 
 func TestDeviceLogin(t *testing.T) {
