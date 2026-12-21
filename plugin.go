@@ -1,6 +1,8 @@
 package main
 
 import (
+	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +19,12 @@ const (
 	control  = "https://amr-api.open-design.ai/api/v1"
 	gateway  = "https://amr-link.open-design.ai/v1"
 )
+
+//go:embed assets/logo.png
+var logo []byte
+
+// logoURL is the plugin icon; OAuth entries fall back to it.
+var logoURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(logo)
 
 type object = map[string]any
 type hostFunc func(string, []byte) ([]byte, error)
@@ -60,7 +68,7 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 	switch method {
 	case abi.MethodPluginRegister, abi.MethodPluginReconfigure:
 		formats := []string{"chat-completions"}
-		return object{"schema_version": abi.SchemaVersion, "metadata": api.Metadata{Name: "OpenDesign Go Provider", Version: version, Author: "XiaoXi", GitHubRepository: "https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign-go"}, "capabilities": object{
+		return object{"schema_version": abi.SchemaVersion, "metadata": api.Metadata{Name: "OpenDesign Go Provider", Version: version, Author: "XiaoXi", GitHubRepository: "https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign-go", Logo: logoURL}, "capabilities": object{
 			"auth_provider": true, "model_provider": true, "quota_provider": true, "executor": true, "executor_model_scope": api.ExecutorModelScopeOAuth, "executor_input_formats": formats, "executor_output_formats": formats,
 		}}, nil
 	case abi.MethodPluginQuiesce:

@@ -198,3 +198,12 @@ func TestStreamBoundaries(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestRegistrationLogo(t *testing.T) {
+	reg := rpc[struct {
+		Metadata api.Metadata `json:"metadata"`
+	}](t, newService(nil), abi.MethodPluginRegister, object{})
+	if !strings.HasPrefix(reg.Metadata.Logo, "data:image/png;base64,iVBORw0KGgo") {
+		t.Fatal("plugin logo must be an embedded PNG data URL")
+	}
+}

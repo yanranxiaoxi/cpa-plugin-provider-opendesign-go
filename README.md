@@ -4,20 +4,16 @@
 
 在 CPAMC 的 **OAuth 登录 → OpenDesign Go** 发起浏览器设备授权。插件不读取本机客户端登录态，不要求手动粘贴 Cookie 或 API Key，不额外启动管理服务。适配 CLIProxyAPI v8 SDK `v8.0.58`，需要启用原生插件的 CPA 和支持插件授权、额度的 CPAMC。此项目不是 OpenDesign 官方客户端。
 
-## 从旧版升级
-
-旧版插件 ID 为 `opendesign`。请先备份认证文件和模型规则，停用旧插件并移出旧动态库，再按下文启用 `opendesign-go` 并重新授权。新凭据命名为 `opendesign-go-*.json`，旧凭据不会自动迁移；请按需恢复模型别名和排除规则。
-
 ## 接入
 
-1. 在插件商店安装并启用 `opendesign-go`，或将发行包中的动态库放入 CPA 插件目录对应的 `linux/amd64/` 子目录。避免同时启用其他注册了 `opendesign-go` 的插件。
+1. 在插件商店安装并启用 `provider-opendesign-go`，或将发行包中的动态库放入 CPA 插件目录对应的 `linux/amd64/` 子目录。避免同时启用其他注册了提供商 ID `opendesign-go` 的插件。
 2. 手动安装时，在现有 CPA 配置中合并下列片段并重新加载：
 
    ```yaml
    plugins:
      enabled: true
      configs:
-       opendesign-go:
+       provider-opendesign-go:
          enabled: true
    ```
 
@@ -41,7 +37,7 @@
 go test -mod=readonly ./...
 mkdir -p dist
 CGO_ENABLED=1 go build -mod=readonly -trimpath -buildmode=c-shared \
-  -ldflags '-s -w -X main.version=0.1.0' -o dist/opendesign-go.so .
+  -ldflags '-s -w -X main.version=0.1.0' -o dist/provider-opendesign-go.so .
 ```
 
 主分支推送构建 Nightly；标签构建正式包并创建 GitLab Release。二进制再分发请保留 `NOTICE` 中的许可。C ABI 桥接改编自 [berry-shake/cpa-opendesign-plugin](https://github.com/berry-shake/cpa-opendesign-plugin)，设备授权及工作区协议另参考 [yumusb/dsh-opendesign-plus](https://github.com/yumusb/dsh-opendesign-plus)。

@@ -8,7 +8,7 @@ default:
   tags: [linux, docker]
 
 variables:
-  PLUGIN: opendesign-go
+  PLUGIN: provider-opendesign-go
   ENTRY: .
   VERSION_SYMBOL: main.version
 
