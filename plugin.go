@@ -20,11 +20,16 @@ const (
 	gateway  = "https://amr-link.open-design.ai/v1"
 )
 
-//go:embed assets/logo.png
-var logo []byte
-
-// logoURL is the plugin icon; OAuth entries fall back to it.
-var logoURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(logo)
+var (
+	//go:embed assets/logo.png
+	logo []byte
+	//go:embed assets/oauth.png
+	oauthLogo []byte
+	// logoURL is the framed plugin icon; CPAMC fills its plugin tile with it.
+	logoURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(logo)
+	// oauthLogoURL is the frameless mark; CPAMC frames OAuth login icons itself.
+	oauthLogoURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(oauthLogo)
+)
 
 type object = map[string]any
 type hostFunc func(string, []byte) ([]byte, error)
@@ -77,7 +82,7 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 		s.Close()
 		return object{"shutdown": true}, nil
 	case abi.MethodAuthIdentifier, abi.MethodExecutorIdentifier, abi.MethodQuotaIdentifier:
-		return object{"identifier": provider, "identifiers": []string{provider}, "credential_providers": []string{provider}, "entries": []api.AuthProviderEntry{{Identifier: provider, Name: "OpenDesign Go"}}}, nil
+		return object{"identifier": provider, "identifiers": []string{provider}, "credential_providers": []string{provider}, "entries": []api.AuthProviderEntry{{Identifier: provider, Name: "OpenDesign Go", Logo: oauthLogoURL}}}, nil
 	case abi.MethodAuthLoginStart:
 		return s.start(c)
 	case abi.MethodAuthLoginPoll:

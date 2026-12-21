@@ -207,3 +207,12 @@ func TestRegistrationLogo(t *testing.T) {
 		t.Fatal("plugin logo must be an embedded PNG data URL")
 	}
 }
+
+func TestOAuthEntryUsesFramelessLogo(t *testing.T) {
+	id := rpc[struct {
+		Entries []api.AuthProviderEntry `json:"entries"`
+	}](t, newService(nil), abi.MethodAuthIdentifier, object{})
+	if len(id.Entries) != 1 || !strings.HasPrefix(id.Entries[0].Logo, "data:image/png;base64,") || id.Entries[0].Logo == logoURL {
+		t.Fatal("OAuth entry must use its own frameless logo")
+	}
+}
