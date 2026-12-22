@@ -6,7 +6,7 @@
 
 ## 接入
 
-1. 在插件商店安装并启用 `provider-opendesign-go`，或将发行包中的动态库放入 CPA 插件目录对应的 `linux/amd64/` 子目录。避免同时启用其他注册了提供商 ID `opendesign-go` 的插件。
+1. 在插件商店安装并启用 `provider-opendesign-go`，或将发行包中的动态库放入 CPA 插件目录对应平台的子目录（例如 `linux/amd64/`）。避免同时启用其他注册了提供商 ID `opendesign-go` 的插件。
 2. 手动安装时，在现有 CPA 配置中合并下列片段并重新加载：
 
    ```yaml
@@ -30,6 +30,8 @@
 - 设备授权和计费接口参考社区实现，可能随平台更新变化。离线测试使用模拟回调，不替代真实工作区的授权、流式对话和控制台额度对账。
 
 ## 本地构建
+
+正式版提供 Linux、macOS（12 及以上）和 Windows 的 amd64 与 arm64 安装包，Nightly 只提供 Linux amd64。Linux 包需要 glibc 2.17 及以上，不支持 Alpine 等 musl 系统。
 
 需要 Go 1.26.12、CGO 和兼容的 C 编译器。Linux 示例：
 
