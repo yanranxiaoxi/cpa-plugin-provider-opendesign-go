@@ -53,11 +53,18 @@ func (c client) models(k credential) (api.ModelResponse, error) {
 			ID           string
 			Created      int64
 			Enabled      *bool
-			OwnedBy      string `json:"owned_by"`
+			OwnedBy      string   `json:"owned_by"`
+			Context      int64    `json:"context_length"`
+			Output       int64    `json:"max_completion_tokens"`
+			Parameters   []string `json:"supported_parameters"`
+			Reasoning    bool     `json:"supports_reasoning"`
 			Architecture architecture
 			Metadata     struct {
-				Context int64 `json:"context_limit"`
-				Output  int64 `json:"output_budget"`
+				Context    int64 `json:"context_limit"`
+				Output     int64 `json:"output_budget"`
+				Capability string
+				Cost       string
+				Effort     string `json:"reasoning_effort"`
 			}
 		}
 	}
@@ -80,12 +87,34 @@ func (c client) models(k credential) (api.ModelResponse, error) {
 			continue
 		}
 		seen[id] = true
-		context, output := max(0, m.Metadata.Context), max(0, m.Metadata.Output)
+		context := cmp.Or(max(0, m.Context), max(0, m.Metadata.Context))
+		output := cmp.Or(max(0, m.Output), max(0, m.Metadata.Output))
+		var details []string
+		if capability := strings.TrimSpace(m.Metadata.Capability); capability != "" {
+			details = append(details, "能力："+capability)
+		}
+		if cost := strings.TrimSpace(m.Metadata.Cost); cost != "" {
+			details = append(details, "成本档次："+cost)
+		}
+		// A default effort is not a list of allowed thinking levels.
+		var thinking *api.ThinkingSupport
+		if m.Reasoning {
+			// Without a capability marker CPA strips reasoning before execution.
+			thinking = &api.ThinkingSupport{}
+		}
+		if effort := strings.TrimSpace(m.Metadata.Effort); effort != "" {
+			details = append(details, "默认思考："+effort)
+		} else if m.Reasoning {
+			details = append(details, "支持思考")
+		}
 		out.Models = append(out.Models, api.ModelInfo{
 			ID: id, DisplayName: id, Object: "model", Created: m.Created,
-			OwnedBy: cmp.Or(m.OwnedBy, provider), Type: provider,
+			Thinking:    thinking,
+			Description: strings.Join(details, " · "),
+			OwnedBy:     cmp.Or(m.OwnedBy, provider), Type: provider,
 			ContextLength: context, InputTokenLimit: context,
 			MaxCompletionTokens: output, OutputTokenLimit: output,
+			SupportedParameters:        m.Parameters,
 			SupportedGenerationMethods: []string{"chat"},
 			SupportedInputModalities:   inputs,
 			SupportedOutputModalities:  []string{"text"},

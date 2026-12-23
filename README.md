@@ -26,7 +26,8 @@
 ## 能力与限制
 
 - 优先读取 `architecture.input_modalities` 和 `output_modalities`，缺少时参考 `modality`（如 `text+image->text`）。保留视觉等多模态输入；明确不输出文本的模型不注册。缺少输出声明的旧条目仍按对话模型接入，实际能力以工作区为准。
-- 仅声明对话和文本输出。即使模型同时支持图片输出，也不提供独立生图接口。上下文和输出上限分别取自 `metadata.context_limit`、`metadata.output_budget`。
+- 仅声明对话和文本输出。即使模型同时支持图片输出，也不提供独立生图接口。上下文和输出上限分别优先取 `context_length`、`max_completion_tokens`，缺失或非正时各自回退到 `metadata.context_limit`、`metadata.output_budget`。
+- 将 `supported_parameters` 原样提供给 CPA。模型说明展示 `metadata` 中的能力（`capability`）、成本档次（`cost`，不是单价）和默认思考强度（`reasoning_effort`）。未提供默认强度但 `supports_reasoning` 为真时显示“支持思考”。插件不把默认值当作唯一可选档位，也不按目录过滤或改写请求参数。
 - 仅向 CPA 注册 Chat Completions 作为执行格式，支持 JSON 和 SSE，保留工具调用等请求字段。其他入口依赖宿主协议转换。不提供独立的词元计数接口。
 - 网络请求通过 CPA 的 HTTP 回调发出。需可达 `amr-api.open-design.ai`（授权及账单）和 `amr-link.open-design.ai`（模型及推理）。如果出现 401/403，检查授权和套餐权限；429 请等待平台窗口恢复。
 - 设备授权和计费接口参考社区实现，可能随平台更新变化。离线测试使用模拟回调，不替代真实工作区的授权、流式对话和控制台额度对账。

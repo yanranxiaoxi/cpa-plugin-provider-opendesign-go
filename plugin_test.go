@@ -154,6 +154,36 @@ func TestChatCatalogCapabilities(t *testing.T) {
 	}
 }
 
+func TestCatalogParametersAndDefaults(t *testing.T) {
+	s := mock(t, func(api.HTTPRequest) string {
+		return `{"data":[
+			{"id":"advanced","supported_parameters":["reasoning","include_reasoning"],"supports_reasoning":true,
+			 "context_length":1048000,"max_completion_tokens":32000,
+			 "metadata":{"capability":"advanced","cost":"low","reasoning_effort":"high","context_limit":8192,"output_budget":1024}},
+			{"id":"partial","supports_reasoning":true,"context_length":-1,"max_completion_tokens":2048,
+			 "metadata":{"context_limit":4096,"output_budget":8192}},
+			{"id":"legacy"}
+		]}`
+	})
+	got := rpc[api.ModelResponse](t, s, abi.MethodModelForAuth, api.AuthModelRequest{StorageJSON: []byte(fixture)}).Models
+	if len(got) != 3 {
+		t.Fatalf("unexpected catalog: %+v", got)
+	}
+	m := got[0]
+	if m.ContextLength != 1048000 || m.InputTokenLimit != 1048000 || m.MaxCompletionTokens != 32000 || m.OutputTokenLimit != 32000 {
+		t.Fatalf("top-level limits lost: %+v", m)
+	}
+	if !slices.Equal(m.SupportedParameters, []string{"reasoning", "include_reasoning"}) || m.Thinking == nil || len(m.Thinking.Levels) != 0 || m.Description != "能力：advanced · 成本档次：low · 默认思考：high" {
+		t.Fatalf("unexpected reasoning metadata: %+v", m)
+	}
+	if m := got[1]; m.ContextLength != 4096 || m.OutputTokenLimit != 2048 || m.Description != "支持思考" || m.Thinking == nil {
+		t.Fatalf("unexpected fallback: %+v", m)
+	}
+	if m := got[2]; m.Description != "" || len(m.SupportedParameters) != 0 || m.Thinking != nil {
+		t.Fatalf("invented legacy capabilities: %+v", m)
+	}
+}
+
 func TestWorkspaceQuota(t *testing.T) {
 	s := mock(t, func(r api.HTTPRequest) string {
 		if r.Headers.Get("Authorization") != "Bearer control-fixture" {
@@ -182,9 +212,12 @@ func TestChatAndRateLimit(t *testing.T) {
 		if r.URL != gateway+"/chat/completions" || !bytes.Contains(r.Body, []byte(`"model":"m"`)) || !bytes.Contains(r.Body, []byte(`"tools"`)) || r.Headers.Get("Authorization") != "Bearer runtime-fixture" {
 			t.Fatal("wrong model, credentials or tools")
 		}
+		if !bytes.Contains(r.Body, []byte(`"reasoning_effort":"low"`)) {
+			t.Fatal("reasoning effort was dropped or overridden")
+		}
 		return `{"choices":[]}`
 	})
-	req := api.ExecutorRequest{StorageJSON: []byte(fixture), Model: "m", Payload: []byte(`{"model":"alias","tools":[]}`)}
+	req := api.ExecutorRequest{StorageJSON: []byte(fixture), Model: "m", Payload: []byte(`{"model":"alias","tools":[],"reasoning_effort":"low"}`)}
 	rpc[api.ExecutorResponse](t, s, abi.MethodExecutorExecute, req)
 	s.host = func(string, []byte) ([]byte, error) {
 		return reply(api.HTTPResponse{StatusCode: 429, Headers: http.Header{"Retry-After": {"30"}}, Body: []byte("sensitive")})
