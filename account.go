@@ -7,11 +7,45 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	api "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
+
+type architecture struct {
+	Input    []string `json:"input_modalities"`
+	Output   []string `json:"output_modalities"`
+	Modality string   `json:"modality"`
+}
+
+func modalities(values []string, fallback string) []string {
+	if len(values) == 0 {
+		values = strings.Split(fallback, "+")
+	}
+	var out []string
+	for _, value := range values {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if value != "" && !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+// Only an explicit non-text output rules out chat. Older entries omit modalities.
+func (a architecture) chatInputs() ([]string, bool) {
+	input, output, _ := strings.Cut(a.Modality, "->")
+	if output == "" {
+		input = ""
+	}
+	outputs := modalities(a.Output, output)
+	if len(outputs) != 0 && !slices.Contains(outputs, "text") {
+		return nil, false
+	}
+	return modalities(a.Input, input), true
+}
 
 func (c client) models(k credential) (api.ModelResponse, error) {
 	var catalog struct {
@@ -20,11 +54,8 @@ func (c client) models(k credential) (api.ModelResponse, error) {
 			Created      int64
 			Enabled      *bool
 			OwnedBy      string `json:"owned_by"`
-			Architecture struct {
-				Input  []string `json:"input_modalities"`
-				Output []string `json:"output_modalities"`
-			}
-			Metadata struct {
+			Architecture architecture
+			Metadata     struct {
 				Context int64 `json:"context_limit"`
 				Output  int64 `json:"output_budget"`
 			}
@@ -44,8 +75,21 @@ func (c client) models(k credential) (api.ModelResponse, error) {
 		if id == "" || seen[id] || m.Enabled != nil && !*m.Enabled {
 			continue
 		}
+		inputs, chat := m.Architecture.chatInputs()
+		if !chat {
+			continue
+		}
 		seen[id] = true
-		out.Models = append(out.Models, api.ModelInfo{ID: id, DisplayName: id, Object: "model", Created: m.Created, OwnedBy: cmp.Or(m.OwnedBy, provider), Type: provider, ContextLength: m.Metadata.Context, InputTokenLimit: m.Metadata.Context, MaxCompletionTokens: m.Metadata.Output, OutputTokenLimit: m.Metadata.Output, SupportedInputModalities: m.Architecture.Input, SupportedOutputModalities: m.Architecture.Output})
+		context, output := max(0, m.Metadata.Context), max(0, m.Metadata.Output)
+		out.Models = append(out.Models, api.ModelInfo{
+			ID: id, DisplayName: id, Object: "model", Created: m.Created,
+			OwnedBy: cmp.Or(m.OwnedBy, provider), Type: provider,
+			ContextLength: context, InputTokenLimit: context,
+			MaxCompletionTokens: output, OutputTokenLimit: output,
+			SupportedGenerationMethods: []string{"chat"},
+			SupportedInputModalities:   inputs,
+			SupportedOutputModalities:  []string{"text"},
+		})
 	}
 	return out, nil
 }

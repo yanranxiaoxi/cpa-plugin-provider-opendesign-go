@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +121,36 @@ func TestModelCatalogAndRefresh(t *testing.T) {
 	catalog := rpc[api.ModelResponse](t, s, abi.MethodModelForAuth, api.AuthModelRequest{StorageJSON: a.Auth.StorageJSON})
 	if len(catalog.Models) != 2 || catalog.Models[0].ContextLength != 10000 || catalog.Models[1].ID != "n" {
 		t.Fatal("expected complete original catalog")
+	}
+}
+
+func TestChatCatalogCapabilities(t *testing.T) {
+	s := mock(t, func(api.HTTPRequest) string {
+		return `{"data":[
+			{"id":"image","architecture":{"output_modalities":["image"]}},
+			{"id":"tts","architecture":{"output_modalities":["audio"]}},
+			{"id":"video","architecture":{"modality":"text->video"}},
+			{"id":"embedding","architecture":{"output_modalities":["embedding"]}},
+			{"id":"rerank","architecture":{"output_modalities":["score"]}},
+			{"id":"vision","architecture":{"input_modalities":["text"," IMAGE ","image"],"output_modalities":["image","TEXT"]},"metadata":{"context_limit":8192,"output_budget":1024}},
+			{"id":"ocr","architecture":{"modality":"image+file->text"}},
+			{"id":"legacy"}
+		]}`
+	})
+	got := rpc[api.ModelResponse](t, s, abi.MethodModelForAuth, api.AuthModelRequest{StorageJSON: []byte(fixture)}).Models
+	if len(got) != 3 || got[0].ID != "vision" || got[1].ID != "ocr" || got[2].ID != "legacy" {
+		t.Fatalf("unexpected chat models: %+v", got)
+	}
+	for _, m := range got {
+		if m.Type != provider || !slices.Equal(m.SupportedGenerationMethods, []string{"chat"}) || !slices.Equal(m.SupportedOutputModalities, []string{"text"}) {
+			t.Fatalf("unexpected capabilities: %+v", m)
+		}
+	}
+	if !slices.Equal(got[0].SupportedInputModalities, []string{"text", "image"}) || !slices.Equal(got[1].SupportedInputModalities, []string{"image", "file"}) {
+		t.Fatal("lost multimodal inputs")
+	}
+	if m := got[0]; m.ContextLength != 8192 || m.InputTokenLimit != 8192 || m.MaxCompletionTokens != 1024 || m.OutputTokenLimit != 1024 {
+		t.Fatalf("unexpected token limits: %+v", m)
 	}
 }
 
