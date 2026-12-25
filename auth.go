@@ -100,6 +100,7 @@ func (s *service) poll(c client, state string) (api.AuthLoginPollResponse, error
 }
 
 type credential struct {
+	Note          string `json:"note,omitempty"`
 	Type          string `json:"type"`
 	AuthKind      string `json:"auth_kind"`
 	OAuthProvider string `json:"oauth_provider"`
@@ -127,5 +128,5 @@ func (k credential) auth(raw []byte, name string) api.AuthData {
 		name = id + ".json"
 	}
 	// Keep file-level aliases, exclusions and future CPA fields byte-for-byte.
-	return api.AuthData{Provider: provider, ID: id, FileName: name, Label: cmp.Or(k.Email, id), Prefix: k.Prefix, ProxyURL: k.Proxy, Disabled: k.Disabled, StorageJSON: raw, Metadata: object{"email": k.Email, "uid": k.UID, "auth_kind": "oauth"}, Attributes: map[string]string{"auth_provider": provider}, NextRefreshAfter: time.Now().Add(24 * time.Hour)}
+	return api.AuthData{Provider: provider, ID: id, FileName: name, Label: cmp.Or(k.Email, id), Prefix: k.Prefix, ProxyURL: k.Proxy, Disabled: k.Disabled, StorageJSON: raw, Metadata: object{"note": k.Note, "email": k.Email, "uid": k.UID, "auth_kind": "oauth"}, Attributes: map[string]string{"auth_provider": provider}, NextRefreshAfter: time.Now().Add(24 * time.Hour)}
 }
