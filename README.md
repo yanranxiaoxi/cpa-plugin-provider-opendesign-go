@@ -1,48 +1,126 @@
-# OpenDesign Go · CPA 原生提供商
+[English](#) | [简体中文](./README.zh-Hans.md)
 
-适用于 OpenDesign Go 系列订阅套餐，模型与额度以当前工作区实际权益为准。
+# OpenDesign Go Provider
 
-在 CPAMC 的 **OAuth 登录 → OpenDesign Go** 发起浏览器设备授权。插件不读取本机客户端登录态，不要求手动粘贴 Cookie 或 API Key，不额外启动管理服务。适配 CLIProxyAPI v8 SDK `v8.0.58`，需要启用原生插件的 CPA 和支持插件授权、额度的 CPAMC。此项目不是 OpenDesign 官方客户端。
+A native [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) (CPA) v8 plugin that connects
+[OpenDesign Go](https://open-design.ai/) subscriptions through device authorisation.
+Models and quota follow what your active workspace is actually entitled to.
 
-## 接入
+This is an unofficial plugin, not affiliated with OpenDesign.
 
-1. 在插件商店安装并启用 `provider-opendesign-go`，或将发行包中的动态库放入 CPA 插件目录对应平台的子目录（例如 `linux/amd64/`）。避免同时启用其他注册了提供商 ID `opendesign-go` 的插件。
-2. 手动安装时，在现有 CPA 配置中合并下列片段并重新加载：
+## Features
 
-   ```yaml
-   plugins:
-     enabled: true
-     configs:
-       provider-opendesign-go:
-         enabled: true
-   ```
+| | |
+|---|---|
+| **Device authorisation** | Confirm in the browser. No cookies or API keys to paste, and no local client login is read |
+| **Live model catalogue** | Chat models are read from `/v1/models`; none are hard-coded |
+| **Quota by workspace** | Plan, balance, 5-hour and weekly windows, with reset times when upstream provides them |
+| **Protocol** | Chat Completions with JSON, SSE and tool calls; CPA converts other protocols |
 
-3. 打开 **OAuth 登录 → OpenDesign Go**，只在 OpenDesign 官方域名确认刚刚由本人发起的设备授权；若还未完成，请保持管理页打开。拒绝、授权过期或插件重启后需重新发起。
-4. **认证文件** 中应出现独立的账号记录，可查看模型、设置模型别名和排除规则。插件从 `/v1/models` 动态筛选对话模型，不硬编码套餐模型，CPA 负责规则和路由。凭据刷新只重新验证模型目录；凭据被撤销后请重新登录。
-5. 在凭据详情或 **额度管理** 刷新，按控制面当前活跃工作区查询 `billing/funding-check`，展示返回的套餐、余额、各窗口剩余比例和上游提供的重置时间。没有返回的窗口和重置时间不会被推算，多个账号可能共用同一工作区余额。
+## Quick start
 
-**安全和计费**：认证文件含此次授权产生的推理和控制凭据，应限制文件及管理端访问，勿提交、分享或写入日志。删除本地记录不等于撤销上游授权。插件只读查询额度，不执行充值或重置。推理可能在订阅额度不足时继续扣除钱包余额，请核对[平台计费规则](https://open-design.ai/help/billing/)。
+You need CPA v8 with plugin support and its management panel, CPAMC.
 
-## 能力与限制
+### 1. Install
 
-- 优先读取 `architecture.input_modalities` 和 `output_modalities`，缺少时参考 `modality`（如 `text+image->text`）。保留视觉等多模态输入；明确不输出文本的模型不注册。缺少输出声明的旧条目仍按对话模型接入，实际能力以工作区为准。
-- 仅声明对话和文本输出。即使模型同时支持图片输出，也不提供独立生图接口。上下文和输出上限分别优先取 `context_length`、`max_completion_tokens`，缺失或非正时各自回退到 `metadata.context_limit`、`metadata.output_budget`。
-- 将 `supported_parameters` 原样提供给 CPA。模型说明展示 `metadata` 中的能力（`capability`）、成本档次（`cost`，不是单价）和默认思考强度（`reasoning_effort`）。未提供默认强度但 `supports_reasoning` 为真时显示“支持思考”。插件不把默认值当作唯一可选档位，也不按目录过滤或改写请求参数。
-- 仅向 CPA 注册 Chat Completions 作为执行格式，支持 JSON 和 SSE，保留工具调用等请求字段。其他入口依赖宿主协议转换。不提供独立的词元计数接口。
-- 网络请求通过 CPA 的 HTTP 回调发出。需可达 `amr-api.open-design.ai`（授权及账单）和 `amr-link.open-design.ai`（模型及推理）。如果出现 401/403，检查授权和套餐权限；429 请等待平台窗口恢复。
-- 设备授权和计费接口参考社区实现，可能随平台更新变化。离线测试使用模拟回调，不替代真实工作区的授权、流式对话和控制台额度对账。
+Add the plugin registry to your CPA config, then install and enable `provider-opendesign-go` from the plugin store:
 
-## 本地构建
+```yaml
+plugins:
+  enabled: true
+  store-sources:
+    - https://cpa.registry.soraharu.com/registry.json
+```
 
-正式版提供 Linux、macOS（12 及以上）和 Windows 的 amd64 与 arm64 安装包，Nightly 只提供 Linux amd64。Linux 包需要 glibc 2.17 及以上，不支持 Alpine 等 musl 系统。
+<details>
+<summary>Install manually</summary>
 
-需要 Go 1.26.12、CGO 和兼容的 C 编译器。Linux 示例：
+Download the package for your platform from [Releases](https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign-go/-/releases) and put the library in the
+matching plugin directory, for example `plugins/linux/amd64/provider-opendesign-go.so` (`.dylib` on macOS,
+`.dll` on Windows). Merge this into your config and restart CPA:
+
+```yaml
+plugins:
+  enabled: true
+  configs:
+    provider-opendesign-go:
+      enabled: true
+```
+
+</details>
+
+| Channel | Platforms | Registry |
+|---|---|---|
+| Stable | Linux, macOS 12+, Windows; amd64 and arm64 | `https://cpa.registry.soraharu.com/registry.json` |
+| Nightly | Linux amd64 | `https://cpa.registry.soraharu.com/nightly/registry.json` |
+
+Use one channel at a time. Linux builds need glibc 2.17 or later, so Alpine and other musl systems are not supported.
+
+### 2. Connect an account
+
+In CPAMC open **OAuth Login → OpenDesign Go** and confirm the request on the official OpenDesign site.
+Keep the management page open until it finishes. Start again if the request is rejected, expires, or
+the plugin restarts. The account type is `opendesign-go`; do not enable another plugin that registers it.
+
+### 3. Check the result
+
+The account appears under **Auth Files**, where you can view its models and set aliases or exclusions.
+Refresh **Quota Management** to see the balance.
+
+## Models
+
+- Input and output modalities come from `architecture`, falling back to `modality`. Models that explicitly output no text are not registered; older entries without an output declaration are treated as chat models.
+- Context and output limits prefer `context_length` and `max_completion_tokens`, then `metadata.context_limit` and `metadata.output_budget`.
+- `supported_parameters` is passed to CPA as is. Descriptions show capability, cost tier (not a price) and default reasoning effort.
+- There is no standalone image generation endpoint and no token counting endpoint.
+
+## Quota
+
+Balances come from `billing/funding-check` for the active workspace. Missing windows and reset times are
+not estimated. Several accounts may share one workspace balance, so do not add them up.
+
+> [!NOTE]
+> Requests may keep drawing on your wallet balance after the subscription quota runs out.
+> Check the [billing rules](https://open-design.ai/help/billing/).
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| 401 / 403 | Authorisation and plan permissions. Sign in again if access was revoked |
+| 429 | Wait for the platform window to recover |
+| Cannot connect | `amr-api.open-design.ai` (authorisation, billing) and `amr-link.open-design.ai` (models, inference) must be reachable |
+
+## Security
+
+- Credential files grant access to your account. Restrict who can read them and the management panel, and never commit, share or log them.
+- Do not share sign-in links. Use HTTPS when CPA is reachable from a public network.
+- Deleting the local record does not revoke the upstream authorisation.
+- Quota access is read-only. The plugin never tops up or resets anything.
+- Upstream APIs and terms may change. Make sure your use is permitted.
+
+## Development
+
+Requires Go 1.26.12, CGO and a C compiler. On Linux:
 
 ```sh
 go test -mod=readonly ./...
 mkdir -p dist
 CGO_ENABLED=1 go build -mod=readonly -trimpath -buildmode=c-shared \
-  -ldflags '-s -w -X main.version=0.1.0' -o dist/provider-opendesign-go.so .
+  -ldflags '-s -w -X main.version=0.1.0-dev' \
+  -o dist/provider-opendesign-go.so .
 ```
 
-主分支推送构建 Nightly；标签构建正式包并创建 GitLab Release。二进制再分发请保留 `NOTICE` 中的许可。C ABI 桥接改编自 [berry-shake/cpa-opendesign-plugin](https://github.com/berry-shake/cpa-opendesign-plugin)，设备授权及工作区协议另参考 [yumusb/dsh-opendesign-plus](https://github.com/yumusb/dsh-opendesign-plus)。
+| Trigger | Published |
+|---|---|
+| Push to `main` | Nightly for Linux amd64; only the latest is kept |
+| `vX.Y.Z` tag | Stable packages for 6 platforms and a GitLab Release |
+
+Both refresh the [plugin registry](https://gitlab.soraharu.com/XiaoXi/cpa-plugins-registry), which also documents how
+long older packages are kept.
+
+## Licence
+
+[MIT](LICENSE). Redistributions must keep [NOTICE](NOTICE). The provider's name and icon are used for identification only.
+
+The C ABI bridge is adapted from [berry-shake/cpa-opendesign-plugin](https://github.com/berry-shake/cpa-opendesign-plugin). The device authorisation and workspace protocol also draw on [yumusb/dsh-opendesign-plus](https://github.com/yumusb/dsh-opendesign-plus).
