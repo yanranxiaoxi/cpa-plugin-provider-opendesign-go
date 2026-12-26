@@ -79,6 +79,8 @@ Refresh **Quota Management** to see the balance.
 Balances come from `billing/funding-check` for the active workspace. Missing windows and reset times are
 not estimated. Several accounts may share one workspace balance, so do not add them up.
 
+Quota uses a separate control key. Refresh checks model access only; it cannot rotate either key. If the control key is missing or rejected (401), repeat device authorisation. For 403, check workspace billing permissions. Quota errors do not disable the runtime key.
+
 > [!NOTE]
 > Requests may keep drawing on your wallet balance after the subscription quota runs out.
 > Check the [billing rules](https://open-design.ai/help/billing/).

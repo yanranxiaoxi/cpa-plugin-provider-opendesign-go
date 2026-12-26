@@ -113,9 +113,11 @@ type credential struct {
 	Proxy         string `json:"proxy_url,omitempty"`
 }
 
+// Only runtime access is required for model discovery and inference. A missing
+// control key must be reported by the quota path, not disable a working key.
 func parse(raw []byte) (credential, error) {
 	var k credential
-	if json.Unmarshal(raw, &k) != nil || k.Type != provider || k.UID == "" || k.Runtime == "" || k.Control == "" {
+	if json.Unmarshal(raw, &k) != nil || k.Type != provider || k.UID == "" || k.Runtime == "" || strings.ContainsAny(k.Runtime, " \t\r\n") {
 		return credential{}, errors.New("OpenDesign 凭据不完整，请重新登录")
 	}
 	return k, nil

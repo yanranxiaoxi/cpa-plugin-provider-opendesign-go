@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	abi "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	api "github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
@@ -136,11 +138,34 @@ type funding struct {
 	}
 }
 
+// Keep control-plane failures separate from model credential errors. Preserve
+// rate-limit hints and never use the runtime key as a billing fallback.
+func controlError(err error) error {
+	var upstream *abi.Error
+	if errors.As(err, &upstream) {
+		switch upstream.HTTPStatus {
+		case http.StatusUnauthorized:
+			return errors.New("OpenDesign 额度密钥未通过认证（401），请重新进行设备授权；模型密钥独立")
+		case http.StatusForbidden:
+			return errors.New("OpenDesign 拒绝查询额度（403），请检查当前工作区和账单权限；模型密钥独立")
+		default:
+			return upstream
+		}
+	}
+	return fmt.Errorf("OpenDesign 额度查询失败，请稍后重试：%w", err)
+}
+
 func (c client) quota(k credential) (api.QuotaFetchResponse, error) {
 	var workspace struct{ ActiveWorkspaceID, WorkspaceID string }
 	var out api.QuotaFetchResponse
+	if k.Disabled {
+		return out, errors.New("OpenDesign 凭据已禁用")
+	}
+	if k.Control == "" || strings.ContainsAny(k.Control, " \t\r\n") {
+		return out, errors.New("OpenDesign 缺少有效的额度密钥，请重新进行设备授权；模型密钥独立")
+	}
 	if err := c.query(control+"/workspaces/current", k.Control, "", nil, &workspace); err != nil {
-		return out, err
+		return out, controlError(err)
 	}
 	id := cmp.Or(workspace.ActiveWorkspaceID, workspace.WorkspaceID)
 	if id == "" {
@@ -148,7 +173,7 @@ func (c client) quota(k credential) (api.QuotaFetchResponse, error) {
 	}
 	var data funding
 	if err := c.query(control+"/workspaces/"+url.PathEscape(id)+"/billing/funding-check", k.Control, id, nil, &data); err != nil {
-		return out, err
+		return out, controlError(err)
 	}
 	if data.WorkspaceID != "" && id != data.WorkspaceID {
 		return out, errors.New("OpenDesign 工作区不匹配")
