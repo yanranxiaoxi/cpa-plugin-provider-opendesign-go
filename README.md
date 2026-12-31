@@ -25,7 +25,13 @@ You need CPA v8 with plugin support and its management panel, CPAMC.
 
 ### 1. Install
 
-Merge the following settings into your existing CPA configuration. The example uses GitLab Stable. For GitHub Releases or Nightly, replace the URL with the corresponding one below. Restart CPA, then install and enable `provider-opendesign-go` in the CPAMC plugin store.
+**Recommended: install from the official plugin store**
+
+In CPAMC, search the [official plugin store](https://github.com/router-for-me/CLIProxyAPI-Plugins-Store) for **OpenDesign Go Provider**. Check that the author is **XiaoXi** and the plugin ID is `provider-opendesign-go`, then install and enable it. If you use the default store, skip the registry configuration below.
+
+**Alternative: use a custom registry**
+
+For GitLab downloads or Nightly builds, back up your configuration and credentials, merge the example below into your existing configuration, then restart CPA and install from the store. The example uses Stable. See the table below for other channels.
 
 ```yaml
 plugins:
