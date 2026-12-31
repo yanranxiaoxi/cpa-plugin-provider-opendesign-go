@@ -73,7 +73,7 @@ func (s *service) dispatch(method string, raw []byte) (any, error) {
 	switch method {
 	case abi.MethodPluginRegister, abi.MethodPluginReconfigure:
 		formats := []string{"chat-completions"}
-		return object{"schema_version": abi.SchemaVersion, "metadata": api.Metadata{Name: "OpenDesign Go Provider", Version: version, Author: "XiaoXi", GitHubRepository: "https://gitlab.soraharu.com/XiaoXi/cpa-plugin-provider-opendesign-go", Logo: logoURL}, "capabilities": object{
+		return object{"schema_version": abi.SchemaVersion, "metadata": api.Metadata{Name: "OpenDesign Go Provider", Version: version, Author: "XiaoXi", GitHubRepository: "https://github.com/yanranxiaoxi/cpa-plugin-provider-opendesign-go", Logo: logoURL}, "capabilities": object{
 			"auth_provider": true, "model_provider": true, "quota_provider": true, "executor": true, "executor_model_scope": api.ExecutorModelScopeOAuth, "executor_input_formats": formats, "executor_output_formats": formats,
 		}}, nil
 	case abi.MethodPluginQuiesce:
